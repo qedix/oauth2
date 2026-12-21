@@ -148,6 +148,33 @@ module OAuth2
       status = response.status
 
       case status
+      when 301, 302, 303, 307
+        req_opts[:redirect_count] ||= 0
+        req_opts[:redirect_count] += 1
+        return response if req_opts[:redirect_count] > options[:max_redirects]
+
+        if status == 303
+          verb = :get
+          req_opts.delete(:body)
+        end
+        location = response.headers["location"]
+        if location
+          full_location = response.response.env.url.merge(location)
+          request(verb, full_location, req_opts)
+        else
+          error = Error.new(response)
+          raise(error, "Got #{status} status code, but no Location header was present")
+        end
+      when 200..299, 300..399
+        # on non-redirecting 3xx statuses, return the response
+        response
+      when 400..599
+        if req_opts.fetch(:raise_errors, options[:raise_errors])
+          error = Error.new(response)
+          raise(error)
+        end
+
+        response
       else
         error = Error.new(response)
         raise(error, "Unhandled status code value of #{status}")
